@@ -1,4 +1,5 @@
 __pycache__/
+.venv/
 out/
 *.pyc
 _tmp_selftest.*

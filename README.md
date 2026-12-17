@@ -20,8 +20,8 @@ python make_model.py                 # data/pusaka_model.obj (180 tris) + data/r
 python tests.py                      # -> ALL CHECKS PASSED (9 ok)
 python worked_example.py             # the running point through every space
 python raster3d.py --model data/pusaka_model.obj --w 512 --h 512
-python raytrace.py --model data/pusaka_model.obj --w 256 --h 256
-python compare.py out/temple_raster.ppm out/temple_rt.ppm   # ~77 dB (byte-identical)
+python raytrace.py --model data/pusaka_model.obj --w 512 --h 512
+python compare.py out/temple_raster.ppm out/temple_rt.ppm   # ~73 dB at 512x512
 python broken_scene.py --all         # inside-out / zfight / stretched, with evidence
 npx serve .   # open http://localhost:3000/web/  (Three.js, OrbitControls, Export PPM)
 ```
@@ -33,8 +33,8 @@ npx serve .   # open http://localhost:3000/web/  (Three.js, OrbitControls, Expor
 | `transforms.py` | mat4 T/S/R, `perspective`, `look_at`, `project`, `viewport`, bare `perspective_divide_2d` | E1, E2, E3 |
 | `objio.py` | minimal OBJ loader (`v`/`vt`/`f`, fan triangulation, `v` flip) + `save_obj` | Case Study input |
 | `make_model.py` | deterministic 15-box temple OBJ + planar UVs + `relief.ppm` texture | Case Study |
-| `raster3d.py` | MVP -> near clip -> w-divide -> viewport -> barycentric z-buffer -> perspective-correct texture -> Lambert; `--demo-triangle`, `--demo-overlap` | Fully Worked Example Steps 2-3 |
-| `raytrace.py` | pinhole rays + Moller-Trumbore, nearest hit, same shading | Step 4 |
+| `raster3d.py` | MVP -> near/far clip -> w-divide -> viewport -> barycentric z-buffer -> perspective-correct texture -> Lambert; `--demo-triangle`, `--demo-overlap` | Fully Worked Example Steps 2-3 |
+| `raytrace.py` | pinhole rays + Moller-Trumbore, near/far range, nearest hit, same shading | Step 4 |
 | `worked_example.py` | the running point (2,3,4) through object->world->view->clip->ndc->screen | Step 1 |
 | `broken_scene.py` | 3 bugs (`inside-out`, `zfight`, `stretched`) each fixed by one change, with SSIM / depth evidence | Lab 2 diagnose-and-fix |
 | `metrics.py` / `compare.py` | PSNR + global SSIM; frame diff + amplified difference image | Step 4, Case Study |

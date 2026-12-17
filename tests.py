@@ -91,6 +91,23 @@ def t_one_triangle_render():
     assert fin.max() - fin.min() < 1e-6, f"depth spread {fin.max()-fin.min()}"
 
 
+def t_far_plane_clip():
+    """A triangle beyond the far plane must not write color or depth."""
+    from objio import Mesh
+    import raster3d
+    import raytrace
+    mesh = Mesh([[-1, -1, -20], [1, -1, -20], [0, 1, -20]], [], [[0, 1, 2]], [])
+    color, depth, filled = raster3d.render(
+        mesh, w=64, h=64, eye=(0, 0, 0), center=(0, 0, -1),
+        near=1.0, far=10.0, light_dir=(0, 0, 1))
+    assert filled == 0, f"far-plane triangle wrote {filled} fragments"
+    assert not np.isfinite(depth).any(), "far-plane triangle wrote depth values"
+    _, ray_depth = raytrace.render(
+        mesh, w=64, h=64, eye=(0, 0, 0), center=(0, 0, -1),
+        near=1.0, far=10.0, light_dir=(0, 0, 1))
+    assert not np.isfinite(ray_depth).any(), "ray tracer rendered beyond its far plane"
+
+
 def t_reference_frame():
     """Render the committed temple and match ref/temple_ref.ppm (generated on
     first run -- commit ref/ afterwards)."""
@@ -124,6 +141,7 @@ def main():
         ("E5  barycentric depth 0.20/0.50/0.90 at (.25,.25,.5) = 0.625", t_e5_barycentric_depth),
         ("projection pipeline shapes + viewport", t_projection_pipeline_shapes),
         ("one-triangle z-buffer render fills a plausible region, flat depth", t_one_triangle_render),
+        ("far plane clips triangles beyond the camera frustum", t_far_plane_clip),
         ("temple frame matches ref/temple_ref.ppm (byte-identical on re-render)", t_reference_frame),
     ]
     ok = all(check(n, f) for n, f in checks)

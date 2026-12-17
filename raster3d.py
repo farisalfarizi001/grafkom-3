@@ -37,34 +37,35 @@ def sample_bilinear(tex_lin, u, v):
     return top * (1 - fy) + bot * fy
 
 
-# ---------------------------------------------------------------- near clipping
-def clip_triangle_near(vc, attrs):
-    """Sutherland-Hodgman clip one triangle (clip-space vc: (3,4)) against the
-    near plane  z + w >= 0.  attrs: (3, k) per-vertex attributes to interpolate.
-    Returns a list of (vc', attrs') triangles (0, 1 or 2)."""
-    def inside(p):
-        return p[2] + p[3] >= 0.0
+# ---------------------------------------------------------- clip-space clipping
+def clip_triangle_z_frustum(vc, attrs):
+    """Clip one triangle in homogeneous clip space against near and far planes.
+
+    The OpenGL-style clip-space depth interval is -w <= z <= w. Attributes are
+    linearly interpolated at each generated vertex. Returns zero, one, or two
+    triangles as (clip_vertices, attributes) pairs.
+    """
     poly = [(vc[i], attrs[i]) for i in range(3)]
-    out = []
-    n = len(poly)
-    for i in range(n):
-        cur_v, cur_a = poly[i]
-        prv_v, prv_a = poly[(i - 1) % n]
-        ci, pi = inside(cur_v), inside(prv_v)
-        if ci:
-            if not pi:
-                t = (prv_v[2] + prv_v[3]) / ((prv_v[2] + prv_v[3]) - (cur_v[2] + cur_v[3]))
-                out.append((prv_v + t * (cur_v - prv_v), prv_a + t * (cur_a - prv_a)))
-            out.append((cur_v, cur_a))
-        elif pi:
-            t = (prv_v[2] + prv_v[3]) / ((prv_v[2] + prv_v[3]) - (cur_v[2] + cur_v[3]))
-            out.append((prv_v + t * (cur_v - prv_v), prv_a + t * (cur_a - prv_a)))
-    if len(out) < 3:
-        return []
+    for distance in (lambda p: p[2] + p[3], lambda p: p[3] - p[2]):
+        out = []
+        for i in range(len(poly)):
+            cur_v, cur_a = poly[i]
+            prv_v, prv_a = poly[i - 1]
+            d_cur, d_prv = distance(cur_v), distance(prv_v)
+            ci, pi = d_cur >= 0.0, d_prv >= 0.0
+            if ci != pi:
+                t = d_prv / (d_prv - d_cur)
+                out.append((prv_v + t * (cur_v - prv_v),
+                            prv_a + t * (cur_a - prv_a)))
+            if ci:
+                out.append((cur_v, cur_a))
+        poly = out
+        if len(poly) < 3:
+            return []
     tris = []
-    for k in range(1, len(out) - 1):
-        vv = np.stack([out[0][0], out[k][0], out[k + 1][0]])
-        aa = np.stack([out[0][1], out[k][1], out[k + 1][1]])
+    for k in range(1, len(poly) - 1):
+        vv = np.stack([poly[0][0], poly[k][0], poly[k + 1][0]])
+        aa = np.stack([poly[0][1], poly[k][1], poly[k + 1][1]])
         tris.append((vv, aa))
     return tris
 
@@ -114,7 +115,7 @@ def render(mesh, *, w, h, tex_u8=None, model=None, tri_colors=None,
         uv = tris_uv[fi]                       # (3,2)
         # attrs to carry through clipping: [u, v, 1] (1 -> becomes 1/w below)
         attrs = np.c_[uv, np.ones(3)]
-        for (cvc, cattr) in (clip_triangle_near(vc, attrs) or []):
+        for (cvc, cattr) in clip_triangle_z_frustum(vc, attrs):
             wv = cvc[:, 3]
             ndc = cvc[:, :3] / wv[:, None]
             sx = (ndc[:, 0] * 0.5 + 0.5) * w
@@ -267,16 +268,20 @@ def main():
     tex = read_ppm("data/relief.ppm") if os.path.exists("data/relief.ppm") else None
     model = translate((0, 0, 0)) @ rot_y(35) @ scale((1.4, 1.4, 1.4))
     col, dep, filled = render(mesh, w=args.w, h=args.h, tex_u8=tex, model=model)
-    os.makedirs(os.path.dirname(args.out), exist_ok=True)
+    os.makedirs(os.path.dirname(args.out) or ".", exist_ok=True)
     write_ppm(args.out, col)
     fin = np.isfinite(dep)
     dvis = np.where(fin, (dep + 1) * 0.5, 1.0)
-    write_ppm(args.out.replace("raster", "depth"),
+    out_stem, out_ext = os.path.splitext(args.out)
+    depth_stem = (out_stem[:-len("_raster")] + "_depth"
+                  if out_stem.endswith("_raster") else out_stem + "_depth")
+    depth_out = depth_stem + out_ext
+    write_ppm(depth_out,
               np.repeat((np.clip(dvis, 0, 1) * 255).astype(np.uint8)[..., None], 3, axis=2))
     print(f"model: {mesh.n_tris} triangles   framebuffer {args.w}x{args.h}")
     print(f"filled fragments: {filled}   depth(ndc) range "
           f"[{dep[fin].min():.3f}, {dep[fin].max():.3f}]" if fin.any() else "nothing drawn")
-    print(f"wrote {args.out} and {args.out.replace('raster','depth')}")
+    print(f"wrote {args.out} and {depth_out}")
 
 
 if __name__ == "__main__":

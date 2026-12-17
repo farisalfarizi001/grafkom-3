@@ -41,7 +41,7 @@ def moller_trumbore(orig, dirs, v0, v1, v2):
 
 def render(mesh, *, w, h, tex_u8=None, model=None,
            eye=(2.6, 2.0, 3.4), center=(0, 0.7, 0), fovy=45.0,
-           light_dir=(0.4, 0.9, 0.6), ambient=0.15):
+           near=1.0, far=14.0, light_dir=(0.4, 0.9, 0.6), ambient=0.15):
     if model is None:
         model = np.eye(4)
     pos_h = np.c_[mesh.positions, np.ones(len(mesh.positions))]
@@ -79,6 +79,14 @@ def render(mesh, *, w, h, tex_u8=None, model=None,
             uvv = (bw[:, None] * tuv[fi, 0] + bu[:, None] * tuv[fi, 1] + bv[:, None] * tuv[fi, 2])
             best_uv[closer] = uvv[closer]
 
+    # Match the rasterizer's camera-space near/far clipping. `best_t` is the
+    # radial ray distance; multiplying by the ray's forward component gives
+    # depth along the camera view direction.
+    view_depth = best_t * (D @ fwd)
+    in_depth_range = (view_depth >= near) & (view_depth <= far)
+    best_t = np.where(in_depth_range, best_t, np.inf)
+    best_f = np.where(in_depth_range, best_f, -1)
+
     L = np.asarray(light_dir, float); L /= np.linalg.norm(L)
     col = np.zeros((len(D), 3))
     tex_lin = None if tex_u8 is None else srgb_to_linear(tex_u8.astype(float) / 255)
@@ -106,13 +114,16 @@ def main():
     ap.add_argument("--model", required=True)
     ap.add_argument("--w", type=int, default=256)
     ap.add_argument("--h", type=int, default=256)
+    ap.add_argument("--near", type=float, default=1.0)
+    ap.add_argument("--far", type=float, default=14.0)
     ap.add_argument("--out", default="out/temple_rt.ppm")
     args = ap.parse_args()
     mesh = load_obj(args.model)
     tex = read_ppm("data/relief.ppm") if os.path.exists("data/relief.ppm") else None
     model = translate((0, 0, 0)) @ rot_y(35) @ scale((1.4, 1.4, 1.4))
-    img, t = render(mesh, w=args.w, h=args.h, tex_u8=tex, model=model)
-    os.makedirs(os.path.dirname(args.out), exist_ok=True)
+    img, t = render(mesh, w=args.w, h=args.h, tex_u8=tex, model=model,
+                    near=args.near, far=args.far)
+    os.makedirs(os.path.dirname(args.out) or ".", exist_ok=True)
     write_ppm(args.out, img)
     hit = np.isfinite(t)
     print(f"model: {mesh.n_tris} triangles   {args.w}x{args.h}   "
